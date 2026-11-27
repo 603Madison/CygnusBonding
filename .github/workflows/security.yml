@@ -1,0 +1,39 @@
+name: security
+on:
+  schedule: [{ cron: "41 4 * * *" }]   # daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo audit (RustSec advisories)
+        run: |
+          cargo install --locked cargo-audit@0.21.2
+          cd daemon && cargo audit
+      - name: open issue on advisory
+        if: failure()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh issue create --title "RustSec advisory affects cygnusd dependencies" --body "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [parse_packet, handshake, receive_path]
+    steps:
+      - uses: actions/checkout@v4
+      - name: fuzz ${{ matrix.target }} (10 min)
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo install --locked cargo-fuzz@0.12.0
+          cd daemon && cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=600
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: "crash-${{ matrix.target }}", path: daemon/fuzz/artifacts }

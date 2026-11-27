@@ -1,0 +1,276 @@
+{
+ "backend": "netemu",
+ "nproc": 4,
+ "results": [
+  {
+   "mbps": 34.8,
+   "retransmits": 0,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 20.1,
+    "server": 24.3,
+    "netemu": 25.2
+   },
+   "loaded_rtt_p50": 49.4,
+   "loaded_rtt_p99": 64.6,
+   "mode": "duplicate",
+   "profile": "realistic",
+   "direction": "up"
+  },
+  {
+   "mbps": 519.8,
+   "retransmits": 4163,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 78.7,
+    "server": 74.0,
+    "netemu": 100.8
+   },
+   "loaded_rtt_p50": 44.8,
+   "loaded_rtt_p99": 77.9,
+   "mode": "duplicate",
+   "profile": "realistic",
+   "direction": "down"
+  },
+  {
+   "mbps": 55.8,
+   "retransmits": 340,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 22.7,
+    "server": 27.0,
+    "netemu": 19.9
+   },
+   "loaded_rtt_p50": 51.2,
+   "loaded_rtt_p99": 85.1,
+   "mode": "bond_failover",
+   "profile": "realistic",
+   "direction": "up"
+  },
+  {
+   "mbps": 627.8,
+   "retransmits": 10342,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 77.9,
+    "server": 83.4,
+    "netemu": 73.5
+   },
+   "loaded_rtt_p50": 59.8,
+   "loaded_rtt_p99": 175.0,
+   "mode": "bond_failover",
+   "profile": "realistic",
+   "direction": "down"
+  },
+  {
+   "mbps": 34.6,
+   "retransmits": 5563,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 25.1,
+    "server": 29.1,
+    "netemu": 24.5
+   },
+   "loaded_rtt_p50": 38.6,
+   "loaded_rtt_p99": 124.0,
+   "mode": "bond_fec",
+   "profile": "realistic",
+   "direction": "up"
+  },
+  {
+   "mbps": 496.4,
+   "retransmits": 21665,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 78.1,
+    "server": 86.1,
+    "netemu": 83.9
+   },
+   "loaded_rtt_p50": 42.7,
+   "loaded_rtt_p99": 151.0,
+   "mode": "bond_fec",
+   "profile": "realistic",
+   "direction": "down"
+  },
+  {
+   "mbps": 389.7,
+   "retransmits": 20215,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 79.0,
+    "server": 74.9,
+    "netemu": 156.9
+   },
+   "loaded_rtt_p50": 15.8,
+   "loaded_rtt_p99": 35.2,
+   "mode": "duplicate",
+   "profile": "fast",
+   "direction": "up"
+  },
+  {
+   "mbps": 397.3,
+   "retransmits": 41916,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 80.3,
+    "server": 88.8,
+    "netemu": 150.9
+   },
+   "loaded_rtt_p50": 14.2,
+   "loaded_rtt_p99": 29.9,
+   "mode": "duplicate",
+   "profile": "fast",
+   "direction": "down"
+  },
+  {
+   "mbps": 977.6,
+   "retransmits": 73475,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 78.4,
+    "server": 106.1,
+    "netemu": 83.1
+   },
+   "loaded_rtt_p50": 8.3,
+   "loaded_rtt_p99": 19.9,
+   "mode": "bond_failover",
+   "profile": "fast",
+   "direction": "up"
+  },
+  {
+   "mbps": 955.6,
+   "retransmits": 71140,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 93.1,
+    "server": 92.9,
+    "netemu": 85.1
+   },
+   "loaded_rtt_p50": 9.9,
+   "loaded_rtt_p99": 40.5,
+   "mode": "bond_failover",
+   "profile": "fast",
+   "direction": "down"
+  },
+  {
+   "mbps": 374.5,
+   "retransmits": 3027,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 83.4,
+    "server": 93.0,
+    "netemu": 125.1
+   },
+   "loaded_rtt_p50": 12.5,
+   "loaded_rtt_p99": 25.4,
+   "mode": "bond_fec",
+   "profile": "fast",
+   "direction": "up"
+  },
+  {
+   "mbps": 331.8,
+   "retransmits": 7384,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 89.3,
+    "server": 93.5,
+    "netemu": 127.9
+   },
+   "loaded_rtt_p50": 13.2,
+   "loaded_rtt_p99": 24.8,
+   "mode": "bond_fec",
+   "profile": "fast",
+   "direction": "down"
+  },
+  {
+   "mbps": 34.6,
+   "retransmits": 0,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 19.1,
+    "server": 23.2,
+    "netemu": 21.7
+   },
+   "loaded_rtt_p50": 50.8,
+   "loaded_rtt_p99": 60.1,
+   "mode": "duplicate",
+   "profile": "mixed",
+   "direction": "up"
+  },
+  {
+   "mbps": 514.6,
+   "retransmits": 916,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 78.3,
+    "server": 76.5,
+    "netemu": 88.5
+   },
+   "loaded_rtt_p50": 46.8,
+   "loaded_rtt_p99": 121.0,
+   "mode": "duplicate",
+   "profile": "mixed",
+   "direction": "down"
+  },
+  {
+   "mbps": 50.8,
+   "retransmits": 252,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 23.7,
+    "server": 28.6,
+    "netemu": 21.1
+   },
+   "loaded_rtt_p50": 54.1,
+   "loaded_rtt_p99": 68.4,
+   "mode": "bond_failover",
+   "profile": "mixed",
+   "direction": "up"
+  },
+  {
+   "mbps": 606.8,
+   "retransmits": 16430,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 82.7,
+    "server": 88.4,
+    "netemu": 76.2
+   },
+   "loaded_rtt_p50": 51.4,
+   "loaded_rtt_p99": 106.0,
+   "mode": "bond_failover",
+   "profile": "mixed",
+   "direction": "down"
+  },
+  {
+   "mbps": 34.7,
+   "retransmits": 19,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 21.8,
+    "server": 25.2,
+    "netemu": 20.5
+   },
+   "loaded_rtt_p50": 49.7,
+   "loaded_rtt_p99": 64.2,
+   "mode": "bond_fec",
+   "profile": "mixed",
+   "direction": "up"
+  },
+  {
+   "mbps": 519.1,
+   "retransmits": 7572,
+   "udp_lost_pct": null,
+   "cpu_pct": {
+    "client": 78.3,
+    "server": 82.6,
+    "netemu": 78.6
+   },
+   "loaded_rtt_p50": 46.2,
+   "loaded_rtt_p99": 116.0,
+   "mode": "bond_fec",
+   "profile": "mixed",
+   "direction": "down"
+  }
+ ]
+}

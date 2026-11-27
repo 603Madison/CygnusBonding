@@ -1,0 +1,14 @@
+#!/bin/sh
+# Raise an alert: journal (priority crit, shows in the router UI and
+# `journalctl -p crit`), the UI's alert log, and any user hooks in
+# /etc/cygnus/alert.d/ (e.g. email via msmtp, a webhook). Never fails.
+MSG="$*"
+STATE=${CYGNUS_STATE_DIR:-/var/lib/cygnus}
+logger -p daemon.crit -t cygnus -- "ALERT: $MSG" 2>/dev/null || echo "cygnus ALERT: $MSG" >&2
+mkdir -p "$STATE" 2>/dev/null
+printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$MSG" >> "$STATE/alerts.log" 2>/dev/null
+for h in /etc/cygnus/alert.d/*; do
+    [ -x "$h" ] && timeout 30 "$h" "$MSG" >/dev/null 2>&1 &
+done
+wait
+exit 0

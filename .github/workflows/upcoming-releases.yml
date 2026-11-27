@@ -1,0 +1,41 @@
+# Weekly: build and install-test the package on the current AND upcoming
+# Debian releases, and run the unattended-upgrades update-safety test on each.
+# Any failure opens (or updates) a GitHub issue, which notifies the owner.
+name: upcoming-releases
+on:
+  schedule: [{ cron: "17 3 * * 1" }]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  release-matrix:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [trixie, forky, sid]   # stable, testing, unstable
+    steps:
+      - uses: actions/checkout@v4
+      - name: build static package
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools debootstrap apt-utils dpkg-dev
+          (cd daemon && cargo build --release --locked --target x86_64-unknown-linux-musl)
+          packaging/build-deb.sh daemon/target/x86_64-unknown-linux-musl/release/cygnusd 0.0.0~weekly out
+      - name: debootstrap ${{ matrix.suite }}
+        run: sudo debootstrap --variant=minbase --include=unattended-upgrades,dpkg-dev,apt-utils,nftables,iproute2 ${{ matrix.suite }} rootfs http://deb.debian.org/debian
+      - name: update-safety test on ${{ matrix.suite }}
+        run: sudo updatetest/run.sh "$PWD/rootfs" out/cygnusd_0.0.0~weekly_amd64.deb "$PWD/ut" | tee ut.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "updatetest-${{ matrix.suite }}", path: ut.txt }
+      - name: open issue on failure
+        if: failure()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          t="Package incompatible with Debian ${{ matrix.suite }}"
+          gh issue list --state open --search "$t in:title" --json number -q '.[0].number' | grep -q . \
+            && gh issue comment "$(gh issue list --state open --search "$t in:title" --json number -q '.[0].number')" --body "Still failing: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            || gh issue create --title "$t" --body "Weekly upcoming-release check failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

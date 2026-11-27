@@ -1,0 +1,51 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain (pinned by daemon/rust-toolchain.toml)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+          cd daemon && rustup show active-toolchain
+      - name: fmt + clippy
+        run: cd daemon && cargo fmt --check && cargo clippy --release --locked -- -D warnings
+      - name: unit + malformed-input tests
+        run: cd daemon && MALFORMED_ITERS=1000000 cargo test --release --locked
+      - name: static build
+        run: cd daemon && cargo build --release --locked --target x86_64-unknown-linux-musl
+      - name: package
+        run: packaging/build-deb.sh daemon/target/x86_64-unknown-linux-musl/release/cygnusd 0.0.0~ci${GITHUB_RUN_NUMBER} out
+      - uses: actions/upload-artifact@v4
+        with: { name: deb, path: out/*.deb }
+
+  lab-smoke:
+    # netns lab with real tc netem when the runner kernel has it (falls back to netemu)
+    needs: build-test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq iproute2 iperf3 ethtool nftables
+          sudo modprobe sch_netem || true
+      - name: build
+        run: |
+          (cd daemon && cargo build --release --locked)
+          (cd lab/netemu && cargo build --release --locked)
+          sudo useradd -r -M -s /usr/sbin/nologin cygnus || true
+      - name: failover smoke (duplicate must be lossless, bond_failover < 1 s)
+        run: |
+          sudo lab/lab.sh up
+          sudo python3 lab/failover.py --modes duplicate,bond_failover,bond_fec --intervals 20 --scenarios cut --out lab-results.json
+          sudo python3 lab/check_results.py lab-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lab-results, path: lab-results.json }

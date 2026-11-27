@@ -1,0 +1,5 @@
+[toolchain]
+# pinned; bump deliberately (CI builds with exactly this)
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-unknown-linux-musl"]

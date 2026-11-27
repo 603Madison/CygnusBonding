@@ -1,0 +1,11 @@
+== parse_packet
+#1285395	DONE   cov: 141 ft: 141 corp: 21/599b lim: 4096 exec/s: 21072 rss: 191Mb
+Done 1285395 runs in 61 second(s)
+== handshake
+#255241	DONE   cov: 234 ft: 234 corp: 9/169b lim: 2607 exec/s: 4184 rss: 80Mb
+Done 255241 runs in 61 second(s)
+== receive_path
+#572664	DONE   cov: 1014 ft: 4118 corp: 462/216Kb lim: 2375 exec/s: 9387 rss: 461Mb
+Done 572664 runs in 61 second(s)
+#14776	DONE   cov: 862 ft: 871 corp: 9/169b lim: 230 exec/s: 242 rss: 306Mb
+Done 14776 runs in 61 second(s)

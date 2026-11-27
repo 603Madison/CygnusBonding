@@ -1,0 +1,4 @@
+// After every dpkg run (manual or unattended), check that cygnusd is still
+// compatible with the system. This hook MUST NOT fail: an incompatibility
+// raises an alert, it never blocks or rolls back an OS update.
+DPkg::Post-Invoke { "if [ -x /usr/lib/cygnus/compat-check ]; then /usr/lib/cygnus/compat-check --apt || true; fi"; };

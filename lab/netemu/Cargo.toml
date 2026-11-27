@@ -1,0 +1,12 @@
+[package]
+name = "netemu"
+version = "0.1.0"
+edition = "2021"
+description = "Userspace L2 link impairment bridge (netem substitute for kernels without sch_netem)"
+publish = false
+
+[dependencies]
+libc = "0.2.191"
+
+[profile.release]
+debug = false

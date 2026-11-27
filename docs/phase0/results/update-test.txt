@@ -1,0 +1,29 @@
+== Debian release under test: 13.8, unattended-upgrades 2.12
+== Scenario A: naive packaging (strict library dependency)
+  installed: libfoo 1.0, cygnus-bad 0.1
+  unattended-upgrade exit=0; libfoo now 1.0
+    uu.log: Initial blacklist: 
+    uu.log: No packages found that can be upgraded unattended and no pending auto-removals
+    uu.log: Package libfoo is kept back because a related package is kept back or due to local apt_preferences(5).
+  PASS: demonstrated the hazard: security update to libfoo was held back by a third-party package's strict dependency
+== Scenario B: cygnusd package (static, no Depends)
+  apt-get install exit=0; cygnusd 0.1.0~phase0, libfoo 1.0
+  PASS: cygnusd installs cleanly
+  PASS: package declares no Depends
+  unattended-upgrade exit=0; libfoo now 2.0, cygnusd 0.1.0~phase0
+  PASS: security update applied unattended
+  PASS: cygnusd still installed
+== Scenario C: OS update makes cygnusd incompatible
+  baseline compat: {"ok":true,"checked_at":"2026-11-27T16:27:43Z","mode":"--apt","os":"13.8","kernel":"6.18.44-fc-v880","problems":[]}
+  PASS: compat check passes before the update
+  'kernel' update via apt: exit=0
+  PASS: OS update completed despite incompatibility (apt exit 0)
+  compat.json: {"ok":false,"checked_at":"2026-11-27T16:27:43Z","mode":"--apt","os":"13.8","kernel":"6.18.44-fc-v880","problems":["installed kernel 9.9.9-fake has no tun support (will break the tunnel after reboot)"]}
+  alerts.log:  2026-11-27T16:27:43Z compatibility check (--apt): installed kernel 9.9.9-fake has no tun support (will break the tunnel after reboot)
+  PASS: alert raised before reboot into the incompatible kernel
+  compat-check --unit (ExecStartPre) exit=1
+  PASS: tunnel unit would fail safe (ExecStartPre fails -> OnFailure alert)
+  PASS: alert raised for failed selftest
+  PASS: apt hook mode still exits 0 while incompatible
+  PASS: later OS updates unaffected while cygnusd is incompatible
+== result: 12 passed, 0 failed

@@ -1,0 +1,7 @@
+# Fired by OnFailure= of any cygnus unit and by the compatibility check.
+[Unit]
+Description=Cygnus alert for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/cygnus/alert "unit %i failed"

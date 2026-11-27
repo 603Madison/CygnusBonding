@@ -1,0 +1,32 @@
+[package]
+name = "cygnusd-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+cygnusd = { path = ".." }
+
+[[bin]]
+name = "parse_packet"
+path = "fuzz_targets/parse_packet.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "handshake"
+path = "fuzz_targets/handshake.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "receive_path"
+path = "fuzz_targets/receive_path.rs"
+test = false
+doc = false
+
+[workspace]

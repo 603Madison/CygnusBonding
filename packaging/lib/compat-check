@@ -1,0 +1,59 @@
+#!/bin/sh
+# cygnus compatibility check.
+#   --apt   run from the dpkg Post-Invoke hook: report only, ALWAYS exit 0
+#   --boot  run at boot: report only, always exit 0
+#   --unit  run as ExecStartPre: exit 1 on a fatal problem so the tunnel
+#           unit fails safe (and OnFailure= raises an alert)
+# Writes /var/lib/cygnus/compat.json for the management UI.
+MODE=${1:---apt}
+STATE=${CYGNUS_STATE_DIR:-/var/lib/cygnus}
+BIN=${CYGNUSD:-/usr/sbin/cygnusd}
+problems=""
+fatal=0
+add() { problems="${problems}${problems:+|}$1"; }
+
+if [ ! -x "$BIN" ]; then
+    add "cygnusd binary missing"; fatal=1
+elif ! out=$("$BIN" selftest 2>&1); then
+    add "selftest failed: $(echo "$out" | tr '\n|"' '   ')"; fatal=1
+fi
+
+kcfg_has_tun() { grep -Eq '^CONFIG_TUN=(y|m)' "$1" 2>/dev/null; }
+running=$(uname -r)
+if [ -f "/boot/config-$running" ] && ! kcfg_has_tun "/boot/config-$running"; then
+    add "running kernel $running has no tun support"; fatal=1
+fi
+# a newer kernel installed but not booted yet (unattended-upgrades reboots
+# into it at the maintenance window): warn now, before it is active
+for c in /boot/config-*; do
+    [ -f "$c" ] || continue
+    v=${c#/boot/config-}
+    [ "$v" = "$running" ] && continue
+    if ! kcfg_has_tun "$c"; then add "installed kernel $v has no tun support (will break the tunnel after reboot)"; fi
+done
+if [ "${CYGNUS_ROLE:-router}" = router ] && ! command -v nft >/dev/null 2>&1; then
+    add "nft (nftables) missing"
+fi
+
+mkdir -p "$STATE" 2>/dev/null
+os=$(cat /etc/debian_version 2>/dev/null || echo unknown)
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+if [ -z "$problems" ]; then
+    printf '{"ok":true,"checked_at":"%s","mode":"%s","os":"%s","kernel":"%s","problems":[]}\n' \
+        "$now" "$MODE" "$os" "$running" > "$STATE/compat.json.tmp" 2>/dev/null
+else
+    list=$(echo "$problems" | awk -F'|' '{for(i=1;i<=NF;i++){gsub(/"/,"",$i); printf "%s\"%s\"", (i>1?",":""), $i}}')
+    printf '{"ok":false,"checked_at":"%s","mode":"%s","os":"%s","kernel":"%s","problems":[%s]}\n' \
+        "$now" "$MODE" "$os" "$running" "$list" > "$STATE/compat.json.tmp" 2>/dev/null
+    # alert once per distinct problem set (the hook runs after every dpkg call)
+    sig=$(echo "$problems" | cksum | cut -d' ' -f1)
+    if [ "$(cat "$STATE/compat.sig" 2>/dev/null)" != "$sig" ] || [ "$MODE" = --unit ]; then
+        echo "$sig" > "$STATE/compat.sig" 2>/dev/null
+        /usr/lib/cygnus/alert "compatibility check ($MODE): $(echo "$problems" | sed 's/|/; /g')" || true
+    fi
+fi
+mv -f "$STATE/compat.json.tmp" "$STATE/compat.json" 2>/dev/null
+[ -z "$problems" ] && rm -f "$STATE/compat.sig" 2>/dev/null
+
+if [ "$MODE" = --unit ] && [ "$fatal" = 1 ]; then exit 1; fi
+exit 0

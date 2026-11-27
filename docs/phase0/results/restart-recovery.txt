@@ -1,0 +1,14 @@
+tunnel up (mode bond_failover)
+client restarted at 1795800013.923937226
+server restarted at 1795800018.956128099
+replies 287 of 300
+gap 167 ms (interval 50) starting 1795800013.859
+gap 680 ms (interval 50) starting 1795800018.935
+1795800010.587 +0.018s [lab] handshake complete in 17.771148ms
+1795800013.947 +0.019s [lab] handshake complete in 17.930479ms
+1795800019.573 +5.645s [lab] peer restarted (boot id changed): resetting receive state
+1795800019.573 +5.645s [lab] handshake complete in 17.401199ms
+1795800010.578 +0.010s [lab] handshake from 172.16.0.2:41143 ok (mode bond_failover)
+1795800013.938 +3.370s [lab] peer restarted (boot id changed): resetting receive state
+1795800013.938 +3.370s [lab] handshake from 172.16.0.2:55111 ok (mode bond_failover)
+1795800019.565 +0.606s [lab] handshake from 172.16.0.2:55111 ok (mode bond_failover)

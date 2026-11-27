@@ -1,0 +1,13 @@
+# Re-run the compatibility check at every boot (catches a new kernel that
+# was installed by unattended-upgrades and activated by the nightly reboot).
+[Unit]
+Description=Cygnus compatibility check
+After=local-fs.target
+Before=cygnusd@.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/cygnus/compat-check --boot
+
+[Install]
+WantedBy=multi-user.target
