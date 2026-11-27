@@ -102,24 +102,109 @@ Late packets are delivered rather than dropped.
 
 See [SECURITY.md](SECURITY.md).
 
-## Integration on the router (target design; Phase 1 implements it)
+## Integration on the router (implemented in Phase 1)
 
-- **Config store.** `/etc/cygnus/router.toml` is the single source of truth.
-  It holds WAN links, LAN/VLANs, tunnel instances and policy routes.
-- **Rendering.** `cygnus-render` generates:
-  - systemd-networkd `.netdev`/`.network` files (WAN DHCP with
-    `RouteTable=` per WAN, `RoutingPolicyRule` oif/from per WAN, tun
-    addresses, VLAN → tunnel rules);
-  - nftables (firewall, NAT, MSS clamp);
-  - `/etc/cygnus/<instance>.toml` for each daemon.
+### One config file, everything else generated
 
-  It applies with validation and a confirm-or-rollback timer.
-- **UI.** The Cockpit package `cygnus` (HTML/JS, using only the documented
-  `cockpit.spawn` / `cockpit.file` / `cockpit.dbus` APIs) shows:
-  - per-instance and per-link live stats, from `/run/cygnus/<i>/status.json`;
-  - forms that edit `router.toml`;
-  - backup and restore;
-  - alerts;
-  - update and compat status.
-- **Service control.** Per-instance systemd units: start, stop and restart
-  from the UI, logs from the journal.
+`/etc/cygnus/router.json` is the single source of truth. It holds:
+- WANs: interface, DHCP or static, rates, role, probe interval, health targets;
+- the LAN and VLANs: addresses, DHCP pools, which tunnel carries each one,
+  management access;
+- tunnels: mode, aggregator, keys and WANs used;
+- email alerts and the update reboot window.
+
+Keys live in `/etc/cygnus/keys/` (never in the JSON). The Cockpit page
+edits the JSON. `cygnusd router apply` (run as root through Cockpit's
+superuser channel) does the rest, in this order:
+
+1. **Validate.** Every error message is shown in the UI.
+2. **Render** (`daemon/src/router.rs`):
+   - systemd-networkd files: WAN DHCP clients with a per-WAN routing table,
+     LAN/VLANs with networkd's DHCP server, and tun devices owned by user
+     `cygnus` with `IgnoreCarrierLoss`;
+   - all policy rules;
+   - the nftables ruleset;
+   - cygnusd instance configs;
+   - the netd config, msmtp config and apt reboot window.
+3. **Install atomically**, removing stale generated files.
+4. **Activate.** Reload networkd, reload the firewall, (re)start netd and
+   the tunnel instances (`reset-failed` first, so deliberate restarts never
+   count as a crash loop).
+5. **Confirm or roll back.** Unless confirmed within 120 s, a
+   `systemd-run` timer restores the previous config and raises an alert.
+
+Package upgrades re-render the same config with the new renderer.
+
+### Routing: tunnel when usable, otherwise conventional WAN load balancing
+
+Policy rules, in priority order:
+
+| Prio | Rule | Purpose |
+|---|---|---|
+| 90 | `lookup main suppress_prefixlength 0` | connected / LAN routes always win (main has no default route) |
+| 100 | `oif <wan i> → table 100+i` | cygnusd's per-WAN sockets (SO_BINDTODEVICE) and netd's health pings |
+| 150 | `fwmark 0x100+i → table 100+i` | a flow that left through WAN i stays there (sticky, from conntrack mark) |
+| 200 | `from <network> → table 200+t` | networks assigned to tunnel t (`default dev cyg-t`) |
+| 300 | `fwmark 0x10+i → table 100+i` | per-flow WAN choice (nftables `jhash` over `@lb_slots`) |
+| 310+ | `fwmark 0x10+i → other WAN tables` | spill-over when WAN i has no route |
+| 320 / 330+ | `iif lo → table 99`, then each WAN | the router's own traffic (netd keeps table 99 on the best healthy WAN) |
+
+How the tunnel-down fallback works:
+
+- **The daemon signals it.** When cygnusd has no usable tunnel (no session,
+  nothing authenticated for 600 ms, or every link DOWN), it turns its tun
+  **carrier off** with `TUNSETCARRIER`, which needs no privilege. This is
+  the only signal it gives.
+- **The kernel reroutes.** With `ignore_routes_with_linkdown=1`, rule 200's
+  route is skipped and lookup falls through to the load-balancing rules.
+- **Replies must validate.** `src_valid_mark=1` is required so that reverse
+  path checks honour the marks; without it, replies to load-balanced flows
+  are dropped.
+- **netd fixes in-flight flows.** It sees the tun's operstate change (via
+  netlink, after the kernel's linkwatch has really rerouted). It then:
+  - on tunnel down, deletes that network's conntrack entries, so in-flight
+    flows are re-NATed out a WAN;
+  - on tunnel up, deletes UDP/ICMP entries pinned to a WAN, so calls move
+    back into the tunnel. TCP stays on its WAN until it ends.
+- **Measured** (booted e2e): an in-flight ping lost 5/160 packets (a 250 ms
+  gap); new flows used the WANs in a 5:1:3 ratio; the tunnel took new flows
+  back about 3 s after the aggregator returned.
+
+### netd (`cygnusd netd`, `cygnus-netd.service`)
+
+- Runs as root uid, but with only `CAP_NET_ADMIN`/`CAP_NET_RAW` and a
+  sandbox.
+- Pings each WAN's health targets through that WAN once per second. A WAN
+  is down after 3 s of silence and up again after 2 good rounds.
+- Rewrites `@lb_slots`: 20 slots weighted by configured download rate,
+  active WANs only (standby WANs are used only if no active one is healthy).
+- Maintains table 99 for the router's own traffic.
+- Flushes conntrack on tunnel transitions, as described above.
+- Sends email alerts for a WAN or tunnel down for 30 s, and for recovery.
+
+### Alerts
+
+`/usr/lib/cygnus/alert` sends each alert to four places:
+- the journal, at priority crit;
+- the UI's alert log;
+- email via msmtp, configured on the Cygnus page (SMTP password kept 0600
+  root in `/etc/cygnus/keys/smtp-password`);
+- hooks in `/etc/cygnus/alert.d/`.
+
+Alerts come from:
+- `OnFailure=` of every cygnus unit;
+- the compat check after OS updates;
+- netd;
+- unconfirmed-change rollback.
+
+### Aggregator pairing
+
+1. The router UI's **Aggregator config** button prints one command.
+2. Run it on the aggregator: `sudo cygnusd agg-setup --name … --client-key …
+   --psk …`. It writes the instance config, keys, return routes and NAT
+   rules, starts `cygnus-agg@<name>`, and prints the aggregator's public
+   key.
+3. Paste that key into the tunnel's settings in the UI.
+
+The aggregator replies *from the address the client sent to*
+(`IP_PKTINFO`), so multi-addressed VMs work.

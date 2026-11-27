@@ -1,10 +1,12 @@
-# Router side of tunnel instance %i (config: /etc/cygnus/%i.toml)
+# Router side of tunnel instance %i (config rendered by `cygnusd router apply`
+# into /etc/cygnus/instances/%i.toml; the tun device is created by networkd)
 [Unit]
 Description=Cygnus bonding tunnel %i (router)
 Documentation=file:///usr/share/doc/cygnusd/README.md
-After=network-online.target
-Wants=network-online.target
-ConditionPathExists=/etc/cygnus/%i.toml
+# no network-online: the daemon retries interfaces and handshakes itself,
+# and a router must not wait for a WAN that may be dead
+After=network.target
+ConditionPathExists=/etc/cygnus/instances/%i.toml
 OnFailure=cygnus-alert@%n.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
@@ -15,10 +17,9 @@ NotifyAccess=main
 WatchdogSec=10s
 # root-only setup step (the "+" prefix): create tun owned by the daemon user,
 # address/MTU/policy routes. Everything after it runs unprivileged.
-ExecStartPre=+/usr/lib/cygnus/tun-setup up client %i
-ExecStartPre=/usr/lib/cygnus/compat-check --unit
-ExecStart=/usr/sbin/cygnusd client -c /etc/cygnus/%i.toml
-ExecStopPost=+/usr/lib/cygnus/tun-setup down client %i
+ExecStartPre=+/usr/lib/cygnus/tun-setup up client /etc/cygnus/instances/%i.toml
+ExecStartPre=+/usr/lib/cygnus/compat-check --unit
+ExecStart=/usr/sbin/cygnusd client -c /etc/cygnus/instances/%i.toml
 Restart=on-failure
 RestartSec=2s
 User=cygnus
@@ -44,7 +45,9 @@ ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
 ProcSubset=pid
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# AF_NETLINK: read-only address queries (getifaddrs) to rebind sockets when a
+# WAN address changes; without capabilities netlink cannot change anything
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

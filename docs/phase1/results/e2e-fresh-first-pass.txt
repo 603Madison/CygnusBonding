@@ -1,0 +1,31 @@
+PASS: router: no failed systemd units
+PASS: router: systemd-networkd active — active
+PASS: router: cygnus-firewall active — active
+PASS: router: cygnus-netd active — active
+PASS: router: cygnusd@work active — active
+PASS: router: cockpit.socket active — active
+PASS: router: apt-daily-upgrade.timer active — active
+PASS: aggregator: cygnus-agg@work active — active
+PASS: router: DHCP leases on all three WANs — 172.16.0.64 172.16.1.95 172.16.2.92
+PASS: router: cygnusd@work runs as cygnus with no capabilities — user=cygnus CapEff=0000000000000000
+PASS: router: systemd-analyze security exposure <= 2.5 (OK) — Overall exposure level for cygnusd@work.service: 1.5 OK
+PASS: LAN traffic exits at the aggregator (tunnel, DUPLICATE) — tunnel tunnel tunnel tunnel tunnel
+PASS: DUPLICATE: fiber hard cut, 10 ms pings -> no loss — lost 0/600, longest gap 0 ms
+PASS: DUPLICATE: fiber hard cut, 20 ms pings -> no loss — lost 0/300, longest gap 0 ms
+PASS: DUPLICATE: fiber hard cut, 50 ms pings -> no loss — lost 0/120, longest gap 0 ms
+PASS: DUPLICATE: 30% loss on fiber -> no loss — lost 0/300
+FAIL: WAN address change via DHCP: tunnel link rebinds to the new address and recovers — no recovery
+PASS: tunnel down: in-flight ping flow survives the switch (conntrack re-NAT) — lost 5/160, longest gap 250 ms
+PASS: router status shows tunnel down
+PASS: tunnel down: flows load-balanced over the WANs by weight (5:1:3) — {'fiber': 34, 'starlink': 5, 'cellular': 21, 'tunnel': 0, 'timeout': 0}
+PASS: WAN failure: netd marks fiber down and new flows avoid it — detected after 3.8 s, flows {'fiber': 0, 'starlink': 12, 'cellular': 28, 'timeout': 0}
+PASS: email alert sent for WAN down > 30 s
+PASS: tunnel back: new flows use the tunnel again — after 1.1 s
+PASS: test email (UI button) delivered
+PASS: watchdog restarts a hung cygnusd — restarted after 7 s
+PASS: unit failure (start limit hit) raises an email alert (OnFailure)
+PASS: unconfirmed change is rolled back automatically — pending 15s, rolled back after 16 s
+PASS: firewall: Cockpit reachable from the LAN, nothing from the WAN side — lan:9090=open wan:9090=closed wan:22=closed
+PASS: router reboot: boot completes quickly and the tunnel carries traffic again by itself — boot 20.6 s, tunnel traffic 0.0 s after boot
+== 28/29 checks passed
+e2e rc=1

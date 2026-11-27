@@ -99,6 +99,37 @@
 - Rust has `#![forbid(unsafe_op_in_unsafe_fn)]`. `unsafe` exists only in
   `sys.rs`, for the ioctl/setsockopt FFI.
 
+## Router management plane (Phase 1)
+
+- **Web UI = Cockpit.** It is Debian-packaged, so the Debian security team
+  fixes it.
+  - Logins are PAM-authenticated and served over TLS on port 9090.
+  - The firewall allows 9090 and 22 only on networks marked *management*.
+    By default that's the untagged LAN only. Nothing is reachable from the
+    WANs; this is verified in the e2e test.
+- **Privilege.** The Cygnus page runs nothing as root by itself. It calls
+  `cygnusd router <cmd>` through Cockpit's superuser channel (sudo), which
+  needs an admin login *and* "administrative access" turned on.
+  - Every change goes through the same validator. Names, addresses and email
+    fields are checked against strict character sets before anything is
+    written into generated files, so there's no config injection into
+    networkd, nftables or msmtp (unit-tested).
+  - Applying a change requires confirmation within 120 s or it rolls back.
+- **Secrets:**
+  - Tunnel private keys and PSKs: `/etc/cygnus/keys/*`, 0640 root:cygnus.
+    The tunnel daemon has to read its key.
+  - SMTP password: 0600 root, never in `router.json`, never sent back to
+    the UI.
+  - **Backups contain the keys unencrypted.** Passphrase encryption is a
+    Phase 4 item; until then, treat backup files like the keys themselves.
+- **netd.** Root uid, but its bounding set is only
+  `CAP_NET_ADMIN`/`CAP_NET_RAW`, with `ProtectSystem=strict` and a syscall
+  filter. It parses nothing from the network beyond ICMP echo replies to
+  its own probes.
+- **Tunnel daemons are unchanged.** Still zero capabilities.
+  `systemd-analyze security cygnusd@work` scores **1.4 "OK"** on the booted
+  router.
+
 ## Testing of network-facing code
 
 - `daemon/tests/malformed.rs` runs in CI on stable. It covers:

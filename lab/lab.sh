@@ -8,7 +8,7 @@
 #   lab/lab.sh start <mode> [k m]    generate keys/configs, start both daemons (unprivileged)
 #   lab/lab.sh stop                  stop daemons
 #   lab/lab.sh impair <link> <args>  e.g. impair 0 dir=ab delay=10 jitter=2 loss=1 rate=40000 | down | up
-#   lab/lab.sh profile <name>        apply a link profile (realistic|clean|fast)
+#   lab/lab.sh profile <name>        apply a link profile (realistic|user|clean|fast)
 #   lab/lab.sh status                show daemon status JSON and emulator counters
 #   lab/lab.sh down                  tear everything down
 #
@@ -60,23 +60,30 @@ cmd_up() {
         x $n sysctl -qw net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0
         x $n sysctl -qw net.core.rmem_max=16777216 net.core.wmem_max=16777216 2>/dev/null || true
     done
+    # LAB_ROUTER=container: the router is a booted Debian container (lab/e2e.sh)
+    # that configures cy-rtr itself; interfaces are named like the N150's ports.
+    local RW=(wan0 wan1 wan2) RL=r-lan
+    [[ ${LAB_ROUTER:-} == container ]] && RW=(enp1s0 enp2s0 enp3s0) && RL=enp4s0
+    echo "${LAB_ROUTER:-netns}" > "$RUN/router-mode"
     # LAN
-    veth cy-lan l0 cy-rtr r-lan
+    veth cy-lan l0 cy-rtr $RL
     x cy-lan ip addr add 10.10.0.2/24 dev l0
     x cy-lan ip route add default via 10.10.0.1
-    x cy-rtr ip addr add 10.10.0.1/24 dev r-lan
+    [[ ${LAB_ROUTER:-} != container ]] && x cy-rtr ip addr add 10.10.0.1/24 dev r-lan
     # WANs through emulators
     x cy-agg ip addr add 203.0.113.1/32 dev lo
     for i in $(seq 0 $((NLINKS-1))); do
-        veth cy-rtr wan$i cy-emu$i e${i}a
+        veth cy-rtr ${RW[$i]} cy-emu$i e${i}a
         veth cy-emu$i e${i}b cy-agg a$i
-        for p in "cy-rtr wan$i" "cy-emu$i e${i}a" "cy-emu$i e${i}b" "cy-agg a$i"; do noofl $p; done
-        x cy-rtr ip addr add 172.16.$i.2/24 dev wan$i
+        for p in "cy-rtr ${RW[$i]}" "cy-emu$i e${i}a" "cy-emu$i e${i}b" "cy-agg a$i"; do noofl $p; done
         x cy-agg ip addr add 172.16.$i.1/24 dev a$i
+        if [[ ${LAB_ROUTER:-} != container ]]; then
+        x cy-rtr ip addr add 172.16.$i.2/24 dev wan$i
         # per-WAN routing table, selected by SO_BINDTODEVICE (oif) or source
         x cy-rtr ip route add default via 172.16.$i.1 dev wan$i table $((100+i))
         x cy-rtr ip rule add oif wan$i lookup $((100+i)) prio 100
         x cy-rtr ip rule add from 172.16.$i.2 lookup $((100+i)) prio 101
+        fi
         if [[ $be == netem ]]; then
             x cy-emu$i ip link add br0 type bridge
             x cy-emu$i ip link set e${i}a master br0
@@ -98,6 +105,24 @@ table ip cygnus_nat {
   chain post { type nat hook postrouting priority srcnat; oifname "x0" ip saddr 10.10.0.0/16 masquerade; }
 }
 EOF
+    if [[ ${LAB_ROUTER:-} == container ]]; then
+        # the WAN "ISPs": DHCP on each WAN subnet (like cable/Starlink/cellular)
+        start_dhcp
+        # nspawn mounts /proc/sys read-only inside the container, so apply the
+        # package's sysctl.d file (what a real boot does) from the host
+        x cy-rtr sysctl -q -e -p "$ROOT/packaging/sysctl/61-cygnus-router.conf" 2>/dev/null || true
+        sleep 0.3; cmd_profile "${LAB_PROFILE:-user}"
+        echo "lab up for a router container (runtime dir $RUN)"; return
+    fi
+    # router: when a tunnel's carrier is off, skip its routes (fallback)
+    x cy-rtr sysctl -qw net.ipv4.conf.all.ignore_routes_with_linkdown=1 net.ipv4.conf.default.ignore_routes_with_linkdown=1
+    # simple fallback for manual lab mode: LAN traffic via wan0 when no tunnel
+    x cy-rtr ip rule add from 10.10.0.0/24 lookup 100 prio 210
+    x cy-rtr nft -f - <<'EOF'
+table ip cygnus_wan_nat {
+  chain post { type nat hook postrouting priority srcnat; oifname "wan*" masquerade; }
+}
+EOF
     # router: MSS clamping for traffic entering any tunnel
     x cy-rtr nft -f - <<'EOF'
 table inet cygnus_mss {
@@ -109,8 +134,19 @@ EOF
     echo "lab up (runtime dir $RUN)"
 }
 
+# WAN-side DHCP servers (the "ISPs") for container mode. Extra arguments
+# are passed to dnsmasq, e.g. --dhcp-host=<mac>,172.16.0.222 to renumber.
+start_dhcp() {
+    [[ -f $RUN/dnsmasq.pid ]] && kill "$(cat "$RUN/dnsmasq.pid")" 2>/dev/null && sleep 0.3
+    x cy-agg dnsmasq --conf-file=/dev/null --port=0 --bind-interfaces --interface=a0,a1,a2 \
+        --dhcp-range=172.16.0.50,172.16.0.99,10m --dhcp-range=172.16.1.50,172.16.1.99,10m \
+        --dhcp-range=172.16.2.50,172.16.2.99,10m --dhcp-leasefile="$RUN/dnsmasq.leases" \
+        --pid-file="$RUN/dnsmasq.pid" --log-facility="$RUN/dnsmasq.log" --log-dhcp "$@"
+}
+
 cmd_down() {
     cmd_stop >/dev/null 2>&1 || true
+    [[ -f $RUN/dnsmasq.pid ]] && kill "$(cat "$RUN/dnsmasq.pid")" 2>/dev/null; rm -f "$RUN/dnsmasq.pid" "$RUN/dnsmasq.leases"
     pkill -f "$NETEMU bridge" 2>/dev/null || true
     for n in $NSES; do ip netns del "$n" 2>/dev/null || true; done
     rm -f "$RUN"/emu*.sock "$RUN/backend" "$RUN"/netem-*
@@ -172,6 +208,18 @@ cmd_profile() {
             cmd_impair 2 dir=ab delay=30 jitter=8 rate=10000 >/dev/null    # lte up 10M
             cmd_impair 2 dir=ba delay=30 jitter=8 rate=50000 >/dev/null    # lte down 50M
             ;;
+        user)
+            # owner's test environment: fiber 500/500, starlink 100/10, cellular 300/20
+            cmd_impair 0 reset >/dev/null
+            cmd_impair 0 dir=ab delay=4 jitter=1 rate=500000 >/dev/null     # fiber up 500M
+            cmd_impair 0 dir=ba delay=4 jitter=1 rate=500000 >/dev/null     # fiber down 500M
+            cmd_impair 1 reset >/dev/null
+            cmd_impair 1 dir=ab delay=22 jitter=6 loss=0.3 rate=10000 >/dev/null   # starlink up 10M
+            cmd_impair 1 dir=ba delay=22 jitter=6 loss=0.3 rate=100000 >/dev/null  # starlink down 100M
+            cmd_impair 2 reset >/dev/null
+            cmd_impair 2 dir=ab delay=30 jitter=10 rate=20000 >/dev/null   # cellular up 20M
+            cmd_impair 2 dir=ba delay=30 jitter=10 rate=300000 >/dev/null  # cellular down 300M
+            ;;
         clean)
             for i in 0 1 2; do cmd_impair $i reset >/dev/null; done
             cmd_impair 0 delay=8 >/dev/null; cmd_impair 1 delay=22 >/dev/null; cmd_impair 2 delay=30 >/dev/null
@@ -188,6 +236,7 @@ link_rates() { # profile -> "up down" per link for configs
     case ${LAB_RATES:-realistic} in
         realistic) echo "40000 600000|20000 150000|10000 50000" ;;
         mixed) echo "40000 600000|20000 150000|500 500" ;;
+        user) echo "500000 500000|10000 100000|20000 300000" ;;
         *) echo "0 0|0 0|0 0" ;;
     esac
 }
@@ -203,6 +252,7 @@ cmd_start() {
     local cpub spub; cpub=$("$CYGNUSD" pubkey < "$RUN/client.key"); spub=$("$CYGNUSD" pubkey < "$RUN/server.key")
     IFS='|' read -r -a rates <<< "$(link_rates)"
     local names=(cable starlink lte)
+    [[ ${LAB_RATES:-realistic} == user ]] && names=(fiber starlink cellular)
     {
         echo "name = \"lab\""
         echo "mode = \"$mode\""
@@ -249,6 +299,7 @@ EOF
     # tun devices are created by root and handed to the daemon user, so the
     # daemon itself needs no capabilities at all
     x cy-rtr ip tuntap add dev cyg0 mode tun user "$DUSER" 2>/dev/null || true
+    x cy-rtr sysctl -qw net.ipv4.conf.cyg0.ignore_routes_with_linkdown=1
     x cy-rtr ip addr replace 10.99.0.2/30 dev cyg0
     x cy-rtr ip link set cyg0 mtu 1380 up
     x cy-rtr ip route replace default dev cyg0 table 200
@@ -295,5 +346,6 @@ case ${1:-} in
     impair) shift; cmd_impair "$@" ;;
     profile) shift; cmd_profile "$@" ;;
     status) cmd_status ;;
+    dhcp) shift; start_dhcp "$@" ;;
     *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

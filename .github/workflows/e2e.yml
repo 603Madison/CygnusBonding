@@ -1,0 +1,57 @@
+# Booted end-to-end test: Debian 13 router + Ubuntu 24.04 aggregator under
+# systemd-nspawn, real .debs, DHCP WANs, impaired links, Cockpit UI in a
+# browser. On GitHub's kernel this also exercises real 802.1Q VLANs and
+# tc netem (the development sandbox has neither).
+name: e2e
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "23 2 * * 3" }]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq debootstrap debian-archive-keyring systemd-container dnsmasq-base \
+            conntrack ethtool nftables iproute2 musl-tools
+          sudo modprobe sch_netem || true
+          sudo modprobe 8021q || true
+      - name: build
+        run: |
+          (cd daemon && cargo build --release --locked --target x86_64-unknown-linux-musl)
+          (cd lab/netemu && cargo build --release --locked)
+          packaging/build-deb.sh daemon/target/x86_64-unknown-linux-musl/release/cygnusd 0.0.0~e2e${GITHUB_RUN_NUMBER} out
+      - name: build images (Debian 13 router, Ubuntu 24.04 aggregator)
+        run: sudo lab/e2e-env.sh build /var/tmp/e2e out
+      - name: boot and pair
+        run: sudo E2E_VLAN=1 lab/e2e-env.sh up /var/tmp/e2e
+      - name: end-to-end checks
+        run: sudo E2E_VLAN=1 E2E_ROUTER_ROOT=/var/tmp/e2e/router-root python3 lab/e2e.py test
+      - name: Cockpit UI checks
+        run: |
+          npm install --no-save playwright@1.49.1
+          sudo npx playwright install --with-deps chromium
+          sudo env NODE_PATH="$PWD/node_modules" PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright \
+            ip netns exec cy-lan node lab/ui_test.js "$PWD/out/ui"
+      - name: collect
+        if: always()
+        run: |
+          sudo cp /tmp/cygnus-lab/e2e-results.json /tmp/cygnus-lab/e2e-security.txt out/ 2>/dev/null || true
+          sudo lab/nspawn.sh exec cygrouter journalctl --no-pager -n 400 > out/router-journal.txt 2>&1 || true
+          sudo lab/nspawn.sh exec cygagg journalctl --no-pager -n 200 > out/agg-journal.txt 2>&1 || true
+          sudo chown -R "$USER" out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: e2e-results, path: out/ }
+      - name: open issue on failure (scheduled runs)
+        if: failure() && github.event_name == 'schedule'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh issue create --title "Weekly e2e test failed" --body "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true

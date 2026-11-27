@@ -1,0 +1,67 @@
+[
+ {
+  "check": "limited session: page explains that administrative access is needed",
+  "ok": true,
+  "detail": "Administrative access is needed. Click Limited access at the top of the window a"
+ },
+ {
+  "check": "admin-access dialog shows no sudo warnings",
+  "ok": true,
+  "detail": "Switch to administrative access\nPassword for admin:   \nAuthenticate\nCancel"
+ },
+ {
+  "check": "after turning on administrative access the page loads by itself",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "overview shows the tunnel and its links",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "overview shows the tunnel up and live per-link state",
+  "ok": true,
+  "detail": "Tunnel work · duplicate · 203.0.113.1:51900 | service active | tunnel up"
+ },
+ {
+  "check": "overview shows WAN health from netd",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "tab \"Tunnels\" renders",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "tab \"WAN & LAN\" renders",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "tab \"Alerts, updates & backup\" renders",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "unsaved-changes bar appears",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "invalid input is rejected with the validator's message",
+  "ok": true,
+  "detail": "Not applied: Error: reboot time must be HH:MM"
+ },
+ {
+  "check": "change applied and confirmed from the UI (banner cleared)",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "check": "router config and apt reboot window now 04:45",
+  "ok": true,
+  "detail": ""
+ }
+]

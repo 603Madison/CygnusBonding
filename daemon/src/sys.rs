@@ -56,6 +56,21 @@ impl Tun {
             f: self.f.try_clone()?,
         })
     }
+    /// Set the tun device's carrier (TUNSETCARRIER, Linux >= 5.0). Works
+    /// without capabilities on a device we're attached to. With carrier
+    /// off, routes via this device become "linkdown" and are skipped
+    /// (net.ipv4.conf.*.ignore_routes_with_linkdown=1), so policy routing
+    /// falls through to the WAN load-balancing rules.
+    pub fn set_carrier(&self, on: bool) -> std::io::Result<()> {
+        const TUNSETCARRIER: libc::c_ulong = 0x400454e2;
+        let v: libc::c_int = on as libc::c_int;
+        let r = unsafe { libc::ioctl(self.f.as_raw_fd(), TUNSETCARRIER as _, &v) };
+        if r < 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
     pub fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.f.read(buf)
     }
@@ -228,4 +243,147 @@ pub fn watchdog_interval() -> Option<std::time::Duration> {
         return None;
     }
     Some(std::time::Duration::from_micros(us / 2))
+}
+
+/// Ask for the destination address of each received datagram (IP_PKTINFO),
+/// so a server bound to 0.0.0.0 can reply *from* the address the client
+/// talked to. Without it a multi-addressed host replies from whatever the
+/// routing table picks and connected client sockets drop the reply.
+pub fn enable_pktinfo(s: &UdpSocket) -> std::io::Result<()> {
+    setsockopt_int(s.as_raw_fd(), libc::IPPROTO_IP, libc::IP_PKTINFO, 1)
+}
+
+/// recvmsg returning (len, source, local destination address).
+pub fn recv_with_dst(
+    s: &UdpSocket,
+    buf: &mut [u8],
+) -> std::io::Result<(usize, SocketAddr, Option<std::net::Ipv4Addr>)> {
+    let mut src: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let mut iov = libc::iovec {
+        iov_base: buf.as_mut_ptr() as *mut libc::c_void,
+        iov_len: buf.len(),
+    };
+    let mut cbuf = [0u64; 16];
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_name = &mut src as *mut _ as *mut libc::c_void;
+    msg.msg_namelen = std::mem::size_of::<libc::sockaddr_storage>() as u32;
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf.as_mut_ptr() as *mut libc::c_void;
+    msg.msg_controllen = std::mem::size_of_val(&cbuf) as _;
+    let n = unsafe { libc::recvmsg(s.as_raw_fd(), &mut msg, 0) };
+    if n < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut dst = None;
+    unsafe {
+        let mut c = libc::CMSG_FIRSTHDR(&msg);
+        while !c.is_null() {
+            if (*c).cmsg_level == libc::IPPROTO_IP && (*c).cmsg_type == libc::IP_PKTINFO {
+                let pi = libc::CMSG_DATA(c) as *const libc::in_pktinfo;
+                let a = std::ptr::read_unaligned(pi).ipi_addr.s_addr;
+                dst = Some(std::net::Ipv4Addr::from(u32::from_be(a)));
+            }
+            c = libc::CMSG_NXTHDR(&msg, c);
+        }
+    }
+    let from = match src.ss_family as i32 {
+        libc::AF_INET => {
+            let a = unsafe { &*(&src as *const _ as *const libc::sockaddr_in) };
+            SocketAddr::new(
+                std::net::Ipv4Addr::from(u32::from_be(a.sin_addr.s_addr)).into(),
+                u16::from_be(a.sin_port),
+            )
+        }
+        libc::AF_INET6 => {
+            let a = unsafe { &*(&src as *const _ as *const libc::sockaddr_in6) };
+            SocketAddr::new(
+                std::net::Ipv6Addr::from(a.sin6_addr.s6_addr).into(),
+                u16::from_be(a.sin6_port),
+            )
+        }
+        _ => return Err(std::io::Error::other("unknown address family")),
+    };
+    Ok((n as usize, from, dst))
+}
+
+/// sendto with an explicit IPv4 source address (IP_PKTINFO ipi_spec_dst).
+pub fn send_from(
+    s: &UdpSocket,
+    buf: &[u8],
+    to: SocketAddr,
+    src: Option<std::net::Ipv4Addr>,
+) -> std::io::Result<usize> {
+    let (Some(src), SocketAddr::V4(_)) = (src, to) else {
+        return s.send_to(buf, to);
+    };
+    let (sa, salen) = sockaddr(to);
+    let mut iov = libc::iovec {
+        iov_base: buf.as_ptr() as *mut libc::c_void,
+        iov_len: buf.len(),
+    };
+    let mut cbuf = [0u64; 8];
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_name = &sa as *const _ as *mut libc::c_void;
+    msg.msg_namelen = salen;
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf.as_mut_ptr() as *mut libc::c_void;
+    msg.msg_controllen =
+        unsafe { libc::CMSG_SPACE(std::mem::size_of::<libc::in_pktinfo>() as u32) } as _;
+    unsafe {
+        let c = libc::CMSG_FIRSTHDR(&msg);
+        (*c).cmsg_level = libc::IPPROTO_IP;
+        (*c).cmsg_type = libc::IP_PKTINFO;
+        (*c).cmsg_len = libc::CMSG_LEN(std::mem::size_of::<libc::in_pktinfo>() as u32) as _;
+        let pi = libc::in_pktinfo {
+            ipi_ifindex: 0,
+            ipi_spec_dst: libc::in_addr {
+                s_addr: u32::from(src).to_be(),
+            },
+            ipi_addr: libc::in_addr { s_addr: 0 },
+        };
+        std::ptr::write_unaligned(libc::CMSG_DATA(c) as *mut libc::in_pktinfo, pi);
+    }
+    let n = unsafe { libc::sendmsg(s.as_raw_fd(), &msg, 0) };
+    if n < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(n as usize)
+    }
+}
+
+/// IP addresses currently assigned to `iface` (getifaddrs: netlink-backed,
+/// correct in any network namespace).
+pub fn iface_addrs(iface: &str) -> Vec<std::net::IpAddr> {
+    let mut out = Vec::new();
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return out;
+    }
+    let mut p = head;
+    while !p.is_null() {
+        let ifa = unsafe { &*p };
+        p = ifa.ifa_next;
+        if ifa.ifa_addr.is_null() || ifa.ifa_name.is_null() {
+            continue;
+        }
+        let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) };
+        if name.to_bytes() != iface.as_bytes() {
+            continue;
+        }
+        match unsafe { (*ifa.ifa_addr).sa_family } as i32 {
+            libc::AF_INET => {
+                let a = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+                out.push(std::net::Ipv4Addr::from(u32::from_be(a.sin_addr.s_addr)).into());
+            }
+            libc::AF_INET6 => {
+                let a = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in6) };
+                out.push(std::net::Ipv6Addr::from(a.sin6_addr.s6_addr).into());
+            }
+            _ => {}
+        }
+    }
+    unsafe { libc::freeifaddrs(head) };
+    out
 }

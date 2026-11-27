@@ -1,14 +1,29 @@
 #!/bin/sh
-# Raise an alert: journal (priority crit, shows in the router UI and
-# `journalctl -p crit`), the UI's alert log, and any user hooks in
-# /etc/cygnus/alert.d/ (e.g. email via msmtp, a webhook). Never fails.
+# Raise an alert: journal (priority crit), the UI's alert log, email (if
+# configured on the Cygnus page: /etc/cygnus/rendered/msmtprc) and any user
+# hooks in /etc/cygnus/alert.d/. Never fails unless CYGNUS_ALERT_STRICT=1
+# (used by the UI's "send test email" button to report delivery errors).
 MSG="$*"
 STATE=${CYGNUS_STATE_DIR:-/var/lib/cygnus}
+RC=/etc/cygnus/rendered/msmtprc
 logger -p daemon.crit -t cygnus -- "ALERT: $MSG" 2>/dev/null || echo "cygnus ALERT: $MSG" >&2
 mkdir -p "$STATE" 2>/dev/null
 printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$MSG" >> "$STATE/alerts.log" 2>/dev/null
+rc=0
+if [ -r "$RC" ] && [ -r /etc/cygnus/rendered/alert-email ] && command -v msmtp >/dev/null 2>&1; then
+    TO=$(cat /etc/cygnus/rendered/alert-email)
+    HOST=$(hostname 2>/dev/null || echo router)
+    printf 'To: %s\nSubject: [cygnus %s] %s\nDate: %s\nContent-Type: text/plain; charset=utf-8\n\n%s\n\nTime: %s\nRecent alerts:\n%s\n' \
+        "$TO" "$HOST" "$(echo "$MSG" | cut -c1-120)" "$(date -R)" "$MSG" "$(date)" "$(tail -5 "$STATE/alerts.log" 2>/dev/null)" \
+        | timeout 60 msmtp -C "$RC" -t || rc=$?
+    [ $rc -ne 0 ] && echo "cygnus: email alert failed (msmtp exit $rc)" >&2
+elif [ "${CYGNUS_ALERT_STRICT:-0}" = 1 ]; then
+    echo "cygnus: email alerts are not configured" >&2
+    rc=1
+fi
 for h in /etc/cygnus/alert.d/*; do
     [ -x "$h" ] && timeout 30 "$h" "$MSG" >/dev/null 2>&1 &
 done
 wait
+[ "${CYGNUS_ALERT_STRICT:-0}" = 1 ] && exit $rc
 exit 0

@@ -16,11 +16,16 @@ Instances run side by side, for example the work VLAN on `duplicate` and the
 bulk VLAN on `bond_failover`. Policy routing steers each VLAN into its
 instance.
 
-**Status: Phase 0 (OS selection and feasibility spike) is complete and
-awaiting review.**
+**Status:**
+- Phase 0 (OS selection, feasibility) is done.
+- **Phase 1 (DUPLICATE end-to-end on a booted Debian router + Ubuntu
+  aggregator, configured from the Cockpit UI) is complete and awaiting
+  review.**
+- Next: Phase 2 (BOND_FAILOVER).
 
 | Document | Contents |
 |---|---|
+| [docs/phase1/REPORT.md](docs/phase1/REPORT.md) | Phase 1 report: what works, evidence, bugs fixed, limits |
 | [docs/phase0/REPORT.md](docs/phase0/REPORT.md) | Phase 0 report: results, achievability, open questions |
 | [docs/phase0/os-evaluation.md](docs/phase0/os-evaluation.md) | Router OS evaluation and recommendation |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Protocol, modes, link health |

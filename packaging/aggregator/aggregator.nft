@@ -1,0 +1,29 @@
+# Installed by cygnusd (aggregator). Only ADDS what the tunnels need; it
+# never installs a default-drop policy (see docs/AGGREGATOR.md for a full
+# hardened ruleset). Loaded by every cygnus-agg@ unit before it starts.
+table inet cygnus_agg
+delete table inet cygnus_agg
+table ip cygnus_agg_nat
+delete table ip cygnus_agg_nat
+
+table inet cygnus_agg {
+  chain forward {
+    type filter hook forward priority filter - 1; policy accept;
+    iifname "cygs-*" accept
+    oifname "cygs-*" ct state established,related accept
+    oifname "cygs-*" drop        # nothing from the internet into the tunnels unless you add DNAT rules
+  }
+  chain forward_mss {
+    type filter hook forward priority mangle; policy accept;
+    oifname "cygs-*" tcp flags syn tcp option maxseg size set rt mtu
+    iifname "cygs-*" tcp flags syn tcp option maxseg size set rt mtu
+  }
+}
+
+table ip cygnus_agg_nat {
+  chain post {
+    type nat hook postrouting priority srcnat;
+    # all tunneled traffic leaves with this VM's address (the stable public IP)
+    iifname "cygs-*" oifname != "cygs-*" masquerade
+  }
+}

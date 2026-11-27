@@ -2,8 +2,9 @@
 [Unit]
 Description=Cygnus bonding tunnel %i (aggregator)
 Documentation=file:///usr/share/doc/cygnusd/README.md
-After=network-online.target
-Wants=network-online.target
+# no network-online: the daemon retries interfaces and handshakes itself,
+# and a router must not wait for a WAN that may be dead
+After=network.target
 ConditionPathExists=/etc/cygnus/%i.toml
 OnFailure=cygnus-alert@%n.service
 StartLimitIntervalSec=300
@@ -15,10 +16,11 @@ NotifyAccess=main
 WatchdogSec=10s
 # root-only setup step (the "+" prefix): create tun owned by the daemon user,
 # address/MTU/policy routes. Everything after it runs unprivileged.
-ExecStartPre=+/usr/lib/cygnus/tun-setup up server %i
-ExecStartPre=/usr/lib/cygnus/compat-check --unit
+ExecStartPre=+-/usr/sbin/nft -f /usr/share/cygnus/aggregator.nft
+ExecStartPre=+/usr/lib/cygnus/tun-setup up server /etc/cygnus/%i.toml
+ExecStartPre=+/usr/lib/cygnus/compat-check --unit
 ExecStart=/usr/sbin/cygnusd server -c /etc/cygnus/%i.toml
-ExecStopPost=+/usr/lib/cygnus/tun-setup down server %i
+ExecStopPost=+/usr/lib/cygnus/tun-setup down server /etc/cygnus/%i.toml
 Restart=always
 RestartSec=2s
 User=cygnus
@@ -44,7 +46,9 @@ ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
 ProcSubset=pid
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# AF_NETLINK: read-only address queries (getifaddrs) to rebind sockets when a
+# WAN address changes; without capabilities netlink cannot change anything
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

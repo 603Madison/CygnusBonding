@@ -1,0 +1,18 @@
+PASS: limited session: page explains that administrative access is needed — Administrative access is needed. Click Limited access at the top of the window a
+PASS: admin-access dialog shows no sudo warnings — Switch to administrative access
+Password for admin:   
+Authenticate
+Cancel
+PASS: after turning on administrative access the page loads by itself
+PASS: overview shows the tunnel and its links
+PASS: overview shows the tunnel up and live per-link state — Tunnel work · duplicate · 203.0.113.1:51900 | service active | tunnel up
+PASS: overview shows WAN health from netd
+PASS: tab "Tunnels" renders
+PASS: tab "WAN & LAN" renders
+PASS: tab "Alerts, updates & backup" renders
+PASS: unsaved-changes bar appears
+PASS: invalid input is rejected with the validator's message — Not applied: Error: reboot time must be HH:MM
+PASS: change applied and confirmed from the UI (banner cleared)
+PASS: router config and apt reboot window now 04:45
+== 13/13 UI checks passed
+ui rc=0

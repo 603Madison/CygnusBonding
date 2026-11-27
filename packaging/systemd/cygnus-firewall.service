@@ -1,0 +1,19 @@
+# Router firewall/NAT/load-balancing ruleset rendered from router.json.
+[Unit]
+Description=Cygnus router firewall
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+After=local-fs.target
+ConditionPathExists=/etc/cygnus/rendered/firewall.nft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/cygnus/rendered/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/cygnus/rendered/firewall.nft
+ExecStop=-/usr/sbin/nft delete table inet cygnus
+ExecStop=-/usr/sbin/nft delete table ip cygnus_nat
+
+[Install]
+WantedBy=sysinit.target

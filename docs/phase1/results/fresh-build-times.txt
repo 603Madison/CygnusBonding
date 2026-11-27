@@ -1,0 +1,4 @@
+/tmp/cygnus-lab/f5/build.txt:real	2m31.056s
+/tmp/cygnus-lab/f5/build.txt:build rc=0
+/tmp/cygnus-lab/f5/up.txt:real	0m24.861s
+/tmp/cygnus-lab/f5/up.txt:up rc=0

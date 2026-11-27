@@ -69,3 +69,41 @@ Environment knobs for `lab.sh start`:
 | `max_gap_ms` | longest gap between replies minus the interval. It includes the RTT step when traffic moves to a slower link. |
 | `detect_ms` | event to the client's log line marking the link DOWN/DEGRADED |
 | `settle_ms` | event to the last lost ping within 2 s |
+
+## Booted end-to-end environment (Phase 1)
+
+This tests the *product*: the packaged `.deb`s on booted systems, configured
+through the same commands the Cockpit page uses.
+
+| Role | System | Runs |
+|---|---|---|
+| Router | Debian 13 container | systemd, networkd, Cockpit, `cygnusd` + `cygnus-router` |
+| Aggregator | Ubuntu 24.04 container | `cygnusd` |
+
+- **Router container:** booted with `systemd-nspawn` *inside* the lab's
+  `cy-rtr` namespace, so it owns ports `enp1s0`–`enp4s0` like the N150.
+- **WANs:** get their addresses by DHCP from dnsmasq on the far side, and
+  are impaired as usual.
+
+```sh
+(cd daemon && cargo build --release --target x86_64-unknown-linux-musl)
+packaging/build-deb.sh daemon/target/x86_64-unknown-linux-musl/release/cygnusd 0.3.0 out
+lab/e2e-env.sh build /var/tmp/e2e out        # debootstrap both images, install the .debs
+lab/e2e-env.sh up /var/tmp/e2e               # LAB_ROUTER=container lab.sh up, boot, pair
+python3 lab/e2e.py test                      # 27 checks
+ip netns exec cy-lan node lab/ui_test.js     # 13 browser checks against the Cockpit page
+lab/e2e-env.sh upgrade /var/tmp/e2e out      # dpkg -i new builds inside the running systems
+lab/e2e-env.sh down
+```
+
+`E2E_VLAN=1` puts the tunnel on VLAN 20 and plain WAN load balancing on the
+untagged LAN. It needs a kernel with 802.1Q; the GitHub e2e workflow uses
+it.
+
+### Sandbox limits handled by the scripts
+
+| Limit | How the scripts handle it |
+|---|---|
+| nspawn makes `/proc/sys` read-only | the package's `sysctl.d` file is applied into the router namespace from the host (what a boot would do) |
+| sysfs inside the container shows the host's interfaces | the product uses netlink (`ip -j link`) for that reason |
+| booted containers mount a fresh `/tmp` | packages are copied via `/var/tmp` |

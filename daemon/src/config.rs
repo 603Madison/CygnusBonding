@@ -175,6 +175,8 @@ pub struct LinkCfg {
     pub down_kbps: u32,
     #[serde(default)]
     pub role: Role,
+    /// per-link probe interval override (e.g. slower on a metered link)
+    pub probe_interval_ms: Option<u16>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

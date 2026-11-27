@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "hostname": "cygnus",
+  "dns": ["1.1.1.1", "9.9.9.9"],
+  "wans": [
+    { "name": "fiber", "interface": "enp1s0", "addressing": "dhcp", "down_kbps": 500000, "up_kbps": 500000, "role": "active" },
+    { "name": "starlink", "interface": "enp2s0", "addressing": "dhcp", "down_kbps": 100000, "up_kbps": 10000, "role": "active" },
+    { "name": "cellular", "interface": "enp3s0", "addressing": "dhcp", "down_kbps": 300000, "up_kbps": 20000, "role": "active" }
+  ],
+  "lan": { "interface": "enp4s0", "address": "192.168.1.1/24", "dhcp": { "enabled": true, "pool_offset": 100, "pool_size": 100 }, "tunnel": null, "management": true },
+  "vlans": [
+    { "name": "work", "id": 20, "address": "10.10.20.1/24", "tunnel": "work" }
+  ],
+  "tunnels": [
+    { "name": "work", "mode": "duplicate", "aggregator": "aggregator.example.net:51900",
+      "server_public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "address": "10.99.0.2/30", "mtu": 1380 }
+  ],
+  "alerts": { "email": null },
+  "updates": { "auto_reboot": true, "reboot_time": "04:30" }
+}

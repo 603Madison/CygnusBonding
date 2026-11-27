@@ -3,7 +3,6 @@
 [Unit]
 Description=Cygnus compatibility check
 After=local-fs.target
-Before=cygnusd@.service
 
 [Service]
 Type=oneshot

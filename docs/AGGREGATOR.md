@@ -1,8 +1,31 @@
 # Aggregator (colo VM, Ubuntu 24.04)
 
-**Status:** Phase 0 prototype. The rules and units below are the ones used in
-the lab (`lab/lab.sh`) and in `packaging/`. Packaged install on Ubuntu is
-Phase 1.
+**Status:** Phase 1. The `cygnusd` .deb installs on Ubuntu 24.04. It has
+been verified on a booted Ubuntu 24.04 system (systemd-nspawn) in
+`lab/e2e.py`.
+
+## Install and add a tunnel instance
+
+1. Install the package: `sudo apt install ./cygnusd_<version>_amd64.deb`.
+   Later this comes from the signed apt repo.
+2. On the router, open **Cygnus router → Tunnels** and click **Router key**
+   (once), then **Aggregator config**. It shows one command; run it on the
+   aggregator:
+
+   ```sh
+   sudo cygnusd agg-setup --name work --port 51900 --address 10.99.0.1/30 \
+     --client-key <router key> --psk <psk> --mtu 1380 --metrics-port 9610 --routes 192.168.20.0/24
+   ```
+
+   It writes `/etc/cygnus/work.toml`, the keys under `/etc/cygnus/keys/`
+   (0640 root:cygnus) and `/etc/cygnus/work.net`. It then loads the NAT
+   rules and starts `cygnus-agg@work`. The last line it prints is the
+   aggregator's public key.
+3. Paste that key into the tunnel's **Aggregator public key** field and
+   **Apply**.
+
+Re-running `agg-setup` updates the instance in place. On key rotation it
+keeps previously accepted client keys unless you pass `--replace-keys`.
 
 ## Runtime
 
@@ -42,7 +65,7 @@ Phase 1.
     (instance) (cygnus_link_up) < 2` for 5m;
     `rate(cygnus_handshake_rejects_total[5m]) > 1`.
 
-## Example instance config
+## Instance config (written by `agg-setup`)
 
 ```toml
 # /etc/cygnus/work.toml
@@ -61,7 +84,22 @@ The mode and FEC parameters are chosen **by the router**, inside the
 authenticated handshake, so changing a mode never requires touching the
 aggregator. Use `allowed_modes` to restrict it.
 
+The aggregator listens on `0.0.0.0`. It answers each client *from the
+address the client sent to* (`IP_PKTINFO`), so VMs with several addresses
+work. Without this, the replies would leave from whatever source the
+routing table picks and the router would drop them. The e2e lab hit exactly
+that, and it is fixed.
+
 ## Network: addressing, routing, NAT, firewall
+
+**What the package installs:**
+- `/usr/share/cygnus/aggregator.nft`, loaded by every `cygnus-agg@` unit. It
+  only *adds* tunnel forwarding, MSS clamping and egress masquerade, and
+  never installs a default-drop policy, so it can't lock you out of SSH.
+- The tun address and return routes from `<name>.net`, applied by the
+  unit's root-only `tun-setup` step.
+
+The hardened input ruleset below is recommended; apply it yourself.
 
 - **Addressing.** Each instance has a /30 transfer net on its tun, e.g.
   `10.99.0.1/30` on the aggregator and `10.99.0.2/30` on the router.

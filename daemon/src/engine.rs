@@ -68,6 +68,8 @@ pub struct LinkSlot {
     pub sock_gen: AtomicU32,
     /// server: client's current address on this link
     pub remote: Mutex<Option<SocketAddr>>,
+    /// server: our address the client sends to on this link (reply from it)
+    pub local_ip: Mutex<Option<std::net::Ipv4Addr>>,
     pub health: Mutex<Health>,
     pub view: Mutex<RemoteView>,
     pub state: AtomicU8,
@@ -92,6 +94,7 @@ impl LinkSlot {
             sock: RwLock::new(None),
             sock_gen: AtomicU32::new(0),
             remote: Mutex::new(None),
+            local_ip: Mutex::new(None),
             health: Mutex::new(Health::new(probe.clone())),
             view: Mutex::new(RemoteView::default()),
             state: AtomicU8::new(State::Down as u8),
@@ -198,6 +201,11 @@ pub struct Shared {
     pub rx_epoch: AtomicU64,
     pub started: SystemTime,
     pub running: AtomicBool,
+    /// handle used only for TUNSETCARRIER
+    pub carrier: Option<Tun>,
+    /// carrier currently on (= tunnel usable)
+    pub carrier_on: AtomicBool,
+    pub carrier_changes: AtomicU64,
 }
 
 impl Shared {
@@ -212,7 +220,7 @@ impl Shared {
         let slot = &self.links[l];
         let r = if let Some(s) = &self.server_sock {
             match *slot.remote.lock().unwrap() {
-                Some(a) => s.send_to(buf, a),
+                Some(a) => sys::send_from(s, buf, a, *slot.local_ip.lock().unwrap()),
                 None => return,
             }
         } else {
@@ -653,6 +661,9 @@ impl Shared {
                     return;
                 }
                 let slot = &self.links[l];
+                if let Some(l) = CUR_LOCAL.with(|c| c.get()) {
+                    *slot.local_ip.lock().unwrap() = Some(l);
+                }
                 {
                     let mut r = slot.remote.lock().unwrap();
                     if *r != Some(from) {
@@ -799,7 +810,7 @@ impl Shared {
         }
         self.stats.handshakes.fetch_add(1, Relaxed);
         if let Some(s) = &self.server_sock {
-            let _ = s.send_to(&resp, from);
+            let _ = sys::send_from(s, &resp, from, CUR_LOCAL.with(|c| c.get()));
         }
         info!(self, "handshake from {from} ok (mode {})", mode.name());
     }
@@ -922,7 +933,54 @@ impl Shared {
         }
     }
 
+    /// The tunnel is usable when a session exists, something authenticated
+    /// arrived recently and (client side) at least one link is not DOWN.
+    pub fn tunnel_usable(&self, now: Instant) -> bool {
+        if self.session().is_none() {
+            return false;
+        }
+        let fresh = self
+            .last_auth_rx
+            .lock()
+            .unwrap()
+            .is_some_and(|t| now.duration_since(t) <= STALE_AFTER);
+        let links_ok = self.is_server
+            || (0..MAX_LINKS)
+                .any(|l| self.links[l].configured && self.links[l].st() != State::Down);
+        fresh && links_ok
+    }
+
+    /// Drive the tun carrier from tunnel health so the kernel's policy
+    /// routing can fall back to plain WAN load balancing (see sys::Tun).
+    fn update_carrier(&self, now: Instant) {
+        let usable = self.tunnel_usable(now);
+        if self.carrier_on.load(Relaxed) != usable {
+            if let Some(t) = &self.carrier {
+                match t.set_carrier(usable) {
+                    Ok(()) => {
+                        self.carrier_on.store(usable, Relaxed);
+                        self.carrier_changes.fetch_add(1, Relaxed);
+                        info!(
+                            self,
+                            "tunnel {} (tun carrier {})",
+                            if usable {
+                                "usable"
+                            } else {
+                                "unusable: falling back"
+                            },
+                            if usable { "on" } else { "off" }
+                        );
+                    }
+                    Err(e) => info!(self, "TUNSETCARRIER failed: {e}"),
+                }
+            } else {
+                self.carrier_on.store(usable, Relaxed);
+            }
+        }
+    }
+
     pub fn timer_tick(&self, now: Instant) {
+        self.update_carrier(now);
         if self.client.is_some() {
             self.client_handshake(now);
             if let Some(sess) = self.session() {
@@ -933,7 +991,7 @@ impl Shared {
                     let due = {
                         let mut np = self.links[l].next_probe.lock().unwrap();
                         if now >= *np {
-                            let iv = Duration::from_millis(self.probe_cfg.interval_ms as u64);
+                            let iv = self.links[l].health.lock().unwrap().interval();
                             *np = (*np + iv).max(now);
                             true
                         } else {
@@ -1015,6 +1073,8 @@ impl Shared {
             "fec": {"k": self.fec_k.load(Relaxed), "m": self.fec_m.load(Relaxed)},
             "session": sess.as_ref().map(|s| serde_json::json!({"age_s": s.born.elapsed().as_secs()})),
             "uptime_s": self.epoch.elapsed().as_secs(),
+            "tunnel_usable": self.carrier_on.load(Relaxed),
+            "carrier_changes": self.carrier_changes.load(Relaxed),
             "tun": {"rx_packets": s.tun_rx.load(Relaxed), "tx_packets": s.tun_tx.load(Relaxed),
                     "rx_bytes": s.tun_rx_bytes.load(Relaxed), "tx_bytes": s.tun_tx_bytes.load(Relaxed)},
             "drops": {"no_session": s.no_session_drops.load(Relaxed), "queue": s.queue_drops.load(Relaxed),
@@ -1300,11 +1360,25 @@ fn client_rx_thread(sh: Arc<Shared>, l: usize, sock: Arc<UdpSocket>, generation:
     }
 }
 
+thread_local! {
+    /// server rx thread: local address the current datagram was sent to
+    static CUR_LOCAL: std::cell::Cell<Option<std::net::Ipv4Addr>> = const { std::cell::Cell::new(None) };
+}
+
 fn server_rx_thread(sh: Arc<Shared>, sock: UdpSocket) {
     let mut buf = vec![0u8; 65536];
+    if let Err(e) = sys::enable_pktinfo(&sock) {
+        log(
+            &sh.name,
+            format_args!("IP_PKTINFO unavailable ({e}); replies use the routing source address"),
+        );
+    }
     loop {
-        match sock.recv_from(&mut buf) {
-            Ok((n, from)) => sh.on_datagram(&mut buf[..n], from, None),
+        match sys::recv_with_dst(&sock, &mut buf) {
+            Ok((n, from, dst)) => {
+                CUR_LOCAL.with(|c| c.set(dst));
+                sh.on_datagram(&mut buf[..n], from, None)
+            }
             Err(_) => std::thread::sleep(Duration::from_millis(1)),
         }
     }
@@ -1357,17 +1431,42 @@ fn timer_thread(sh: Arc<Shared>) {
                 if sh.session().is_some() { "up" } else { "down" }
             ));
         }
-        if sh.client.is_some() && now.duration_since(last_sock_retry) > Duration::from_secs(5) {
+        if sh.client.is_some() && now.duration_since(last_sock_retry) > Duration::from_secs(1) {
             last_sock_retry = now;
             for l in 0..MAX_LINKS {
                 let slot = &sh.links[l];
                 if !slot.configured {
                     continue;
                 }
-                // (re)create sockets that are missing or keep failing
-                // (e.g. WAN interface recreated with a new ifindex)
+                // (re)create sockets that are missing, keep failing (e.g. WAN
+                // interface recreated with a new ifindex), or whose source
+                // address is no longer on the interface. A connected UDP
+                // socket fixes its source at connect(): created before DHCP
+                // finished (every boot) or kept across a WAN renumbering
+                // (CGNAT, DHCP), it would send from a dead address forever.
                 let failing = slot.c.send_errors.swap(0, Relaxed) > 50;
-                if slot.sock.read().unwrap().is_none() || failing {
+                let stale = match (slot.sock.read().unwrap().as_ref(), slot.iface.as_deref()) {
+                    (Some(s), Some(ifn)) if slot.bind_address.is_none() => {
+                        let addrs = sys::iface_addrs(ifn);
+                        match s.local_addr() {
+                            Ok(a) if !addrs.is_empty() && !addrs.contains(&a.ip()) => {
+                                log(
+                                    &sh.name,
+                                    format_args!(
+                                        "link {l} ({}): source {} not on {ifn} (now {:?}), rebinding",
+                                        slot.name,
+                                        a.ip(),
+                                        addrs
+                                    ),
+                                );
+                                true
+                            }
+                            _ => false,
+                        }
+                    }
+                    _ => false,
+                };
+                if slot.sock.read().unwrap().is_none() || failing || stale {
                     open_link_socket(&sh, l);
                 }
             }
@@ -1533,6 +1632,9 @@ fn base_shared(
         rx_epoch: AtomicU64::new(0),
         started: SystemTime::now(),
         running: AtomicBool::new(true),
+        carrier: None,
+        carrier_on: AtomicBool::new(false),
+        carrier_changes: AtomicU64::new(0),
     }
 }
 
@@ -1550,6 +1652,9 @@ pub fn build_client(c: &crate::config::ClientConfig) -> Result<Built> {
         .next()
         .ok_or_else(|| anyhow::anyhow!("cannot resolve {}", c.server))?;
     let tun = Tun::open(&c.tun)?;
+    // no tunnel yet: keep carrier off so routing falls back until it's up
+    let _ = tun.set_carrier(false);
+    let carrier = tun.try_clone()?;
     let (txc, rxc) = bounded(16384);
     let mut sh = base_shared(
         &c.name,
@@ -1573,7 +1678,13 @@ pub fn build_client(c: &crate::config::ClientConfig) -> Result<Built> {
         s.up_kbps = lc.up_kbps;
         s.down_kbps = lc.down_kbps;
         *s.role.lock().unwrap() = lc.role;
+        if let Some(iv) = lc.probe_interval_ms {
+            let mut pc = c.probe.clone();
+            pc.interval_ms = iv.max(5);
+            *s.health.lock().unwrap() = Health::new(pc);
+        }
     }
+    sh.carrier = Some(carrier);
     sh.client = Some(ClientExtra {
         server_pub: crypto::b64d(&c.server_public_key)?,
         server_addr,
@@ -1600,6 +1711,9 @@ pub fn build_server(c: &crate::config::ServerConfig) -> Result<Built> {
     let listen: SocketAddr = c.listen.parse()?;
     let sock = sys::server_socket(listen)?;
     let tun = Tun::open(&c.tun)?;
+    // no tunnel yet: keep carrier off so routing falls back until it's up
+    let _ = tun.set_carrier(false);
+    let carrier = tun.try_clone()?;
     let (txc, rxc) = bounded(16384);
     let mut sh = base_shared(
         &c.name,
@@ -1619,6 +1733,7 @@ pub fn build_server(c: &crate::config::ServerConfig) -> Result<Built> {
         .iter()
         .map(|k| crypto::b64d(k))
         .collect::<Result<Vec<_>>>()?;
+    sh.carrier = Some(carrier);
     sh.server = Some(ServerExtra {
         allowed,
         allowed_modes: c.allowed_modes.clone(),

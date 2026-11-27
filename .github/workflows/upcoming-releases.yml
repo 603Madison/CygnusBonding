@@ -27,7 +27,7 @@ jobs:
       - name: debootstrap ${{ matrix.suite }}
         run: sudo debootstrap --variant=minbase --include=unattended-upgrades,dpkg-dev,apt-utils,nftables,iproute2 ${{ matrix.suite }} rootfs http://deb.debian.org/debian
       - name: update-safety test on ${{ matrix.suite }}
-        run: sudo updatetest/run.sh "$PWD/rootfs" out/cygnusd_0.0.0~weekly_amd64.deb "$PWD/ut" | tee ut.txt
+        run: set -o pipefail; sudo updatetest/run.sh "$PWD/rootfs" out/cygnusd_0.0.0~weekly_amd64.deb "$PWD/ut" out/cygnus-router_0.0.0~weekly_all.deb | tee ut.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "updatetest-${{ matrix.suite }}", path: ut.txt }

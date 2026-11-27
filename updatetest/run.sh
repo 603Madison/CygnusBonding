@@ -5,7 +5,7 @@
 # the same Origin/Label/Codename as Debian's, so unattended-upgrades'
 # stock Debian origin patterns select them exactly as on a live system.
 #
-#   updatetest/run.sh <trixie-rootfs> <cygnusd.deb> <workdir>
+#   updatetest/run.sh <trixie-rootfs> <cygnusd.deb> <workdir> [cygnus-router.deb]
 #
 # Scenarios:
 #   A  naive package (Depends: libfoo (= 1.0), like a dynamically linked
@@ -18,7 +18,7 @@
 #      -> OS update still completes (apt exit 0), alert raised,
 #         `compat-check --unit` fails so the tunnel unit fails safe
 set -u
-ROOTFS=$1 DEB=$2 WORK=$3
+ROOTFS=$1 DEB=$2 WORK=$3 RDEB=${4:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$WORK"
 PASS=0 FAIL=0
@@ -100,19 +100,27 @@ else
     bad "expected libfoo security update to be held back"
 fi
 
-echo "== Scenario B: cygnusd package (static, no Depends)"
+echo "== Scenario B: our packages (static cygnusd, no Debian Depends)"
 R=$(new_root B)
 cp "$FIX/libfoo_1.0_all.deb" "$R/repo/main/"; cp "$DEB" "$R/repo/cygnus/"
+[[ -n $RDEB ]] && cp "$RDEB" "$R/repo/cygnus/"
 refresh "$R"
-chroot "$R" apt-get install -y -qq libfoo cygnusd > "$R/install.log" 2>&1; rc=$?
+PKGS="libfoo cygnusd"; [[ -n $RDEB ]] && PKGS="$PKGS cygnus-router"
+chroot "$R" apt-get install -y -qq --no-install-recommends $PKGS > "$R/install.log" 2>&1; rc=$?
 echo "  apt-get install exit=$rc; cygnusd $(installed "$R" cygnusd), libfoo $(installed "$R" libfoo)"
 [[ $rc == 0 ]] && ok "cygnusd installs cleanly" || { bad "install failed"; cat "$R/install.log"; }
 [[ -n $(dpkg-deb -f "$DEB" Depends) ]] && bad "package has Depends" || ok "package declares no Depends"
+if [[ -n $RDEB ]]; then
+    d=$(dpkg-deb -f "$RDEB" Depends)
+    [[ $d == "cygnusd" ]] && ok "cygnus-router depends only on our own cygnusd (unversioned): '$d'" || bad "cygnus-router Depends: '$d'"
+    [[ -n $(installed "$R" cygnus-router) ]] && ok "cygnus-router installs cleanly" || bad "cygnus-router not installed"
+fi
 cp "$FIX/libfoo_2.0_all.deb" "$R/repo/security/"; refresh "$R"
 rc=$(uu "$R")
 echo "  unattended-upgrade exit=$rc; libfoo now $(installed "$R" libfoo), cygnusd $(installed "$R" cygnusd)"
 [[ $(installed "$R" libfoo) == 2.0 ]] && ok "security update applied unattended" || bad "security update not applied"
 [[ -n $(installed "$R" cygnusd) ]] && ok "cygnusd still installed" || bad "cygnusd was removed"
+[[ -n $RDEB ]] && { [[ -n $(installed "$R" cygnus-router) ]] && ok "cygnus-router still installed" || bad "cygnus-router was removed"; }
 
 echo "== Scenario C: OS update makes cygnusd incompatible"
 R=$(new_root C)

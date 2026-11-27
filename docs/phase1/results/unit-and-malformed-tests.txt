@@ -1,0 +1,39 @@
+test config::tests::rejects_unknown_keys ... ok
+test config::tests::parse_client ... ok
+test crypto::tests::pubkey_derivation ... ok
+test crypto::tests::handshake_and_transport ... ok
+test crypto::tests::wrong_psk_fails ... ok
+test fec::tests::garbage_does_not_panic ... ok
+test fec::tests::k3_m2_two_lost ... ok
+test fec::tests::shortened_group_is_duplication ... ok
+test fec::tests::recover_one_lost ... ok
+test link::tests::vqueue ... ok
+test link::tests::slow_link_comes_up ... ok
+test link::tests::up_down_cycle ... ok
+test link::tests::degraded_on_loss ... ok
+test reorder::tests::disabled_dedups_only ... ok
+test reorder::tests::extreme_seq_no_overflow ... ok
+test reorder::tests::inferred_loss ... ok
+test reorder::tests::in_order_and_dups ... ok
+test reorder::tests::timeout_releases ... ok
+test replay::tests::basic ... ok
+test replay::tests::slide_clears ... ok
+test router::tests::example_validates_and_renders ... ok
+test router::tests::rejects_bad_configs ... ok
+test router::tests::slots_weighted_and_health_aware ... ok
+test wire::tests::inner_rejects_bad ... ok
+test wire::tests::inner_roundtrip ... ok
+test wire::tests::outer_lengths ... ok
+test wire::tests::probe_roundtrip ... ok
+test wire::tests::share_len ... ok
+test router::tests::install_tracks_and_removes_stale_files ... ok
+test reorder::tests::peer_restart_resets_sequence ... ok
+test replay::tests::model_check ... ok
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test transport_rejects_forgery_and_replay ... ok
+test parsers_never_panic ... ok
+test fec_and_reorder_survive_garbage ... ok
+test handshake_rejects_garbage_and_mutations ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

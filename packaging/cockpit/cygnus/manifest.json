@@ -1,0 +1,13 @@
+{
+    "version": 0,
+    "requires": { "cockpit": "300" },
+    "menu": {
+        "index": {
+            "label": "Cygnus router",
+            "order": 5,
+            "keywords": [
+                { "matches": ["wan", "tunnel", "bonding", "vlan", "router", "failover", "starlink", "cellular"] }
+            ]
+        }
+    }
+}
