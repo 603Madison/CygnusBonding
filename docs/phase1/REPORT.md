@@ -145,11 +145,31 @@ Phase 0 test on Debian 13.8 with unattended-upgrades 2.12, now including
 sequence-reset tests) plus 4 malformed-input suites at 1M iterations all
 pass. clippy (`-D warnings`) and rustfmt are clean.
 
-### 2e. Cross-check from CI
+### 2e. The same suite on GitHub's kernel: real VLANs, 31/31 + 13/13
 
-Phase 0's GitHub CI run used **real `tc netem`**, which this sandbox lacks.
-It reproduced the lab numbers: DUPLICATE 0 lost, BOND_FAILOVER 80 ms, FEC
+The new `e2e` workflow ([run 1](https://github.com/603Madison/CygnusBonding/actions/runs/46063065388))
+builds both systems from scratch on a GitHub runner. That kernel has
+802.1Q, so it runs in **VLAN mode**: work VLAN 20 on the DUPLICATE tunnel,
+untagged LAN on plain WAN load balancing.
+
+**31/31 system checks and 13/13 UI checks pass,** including:
+- **DUPLICATE on the work VLAN:** 0 lost on fiber cuts at all three ping
+  intervals, and 0 lost at 30% loss.
+- **Both paths at once:** the untagged LAN is load-balanced (fiber 27,
+  Starlink 6, cellular 27) while the VLAN is tunneled.
+- **VLAN management:** none is allowed from the work VLAN.
+- **Renumbering:** a DHCP renumbering is recovered in 0.1 s.
+- **Reboot:** the tunnel is back immediately after a reboot.
+
+Phase 0's CI lab smoke also runs there with **real `tc netem`**. It
+reproduced the lab numbers: DUPLICATE 0 lost, BOND_FAILOVER 60–80 ms, FEC
 0 lost.
+
+**Minor open item:** on GitHub the freshly booted, not-yet-configured
+router reported `degraded` (a unit failed during first boot) instead of
+`running`. After configuration every check found no failed units, and
+fresh boots here report `running`. The run's journal is in the workflow
+artifact; I'll look at it at the start of Phase 2.
 
 ## 3. Bugs found and fixed in Phase 1
 
@@ -243,11 +263,8 @@ N150.
 
 ## 5. Unverified, and caveats to weigh
 
-- **VLANs are UNVERIFIED on a booted system.** This sandbox's kernel has no
-  802.1Q. VLAN rendering is unit-tested, and the booted test ran with the
-  untagged LAN on the tunnel. The new GitHub `e2e` workflow runs with VLANs
-  (`E2E_VLAN=1`) on a kernel that has them; see the section 7 note for its
-  first run.
+- **VLANs:** verified on a booted router in GitHub CI (section 2e). They
+  can't be tested in this development sandbox (its kernel has no 802.1Q).
 - **No real hardware or real WANs.** Real DHCP from your ISPs, Starlink's
   CGNAT and IPv6, cellular modem behaviour and N150 throughput are all
   untested. The booted lab uses emulated links (userspace `netemu` here;

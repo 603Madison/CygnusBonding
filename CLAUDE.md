@@ -15,7 +15,8 @@ complete without test output, and flag anything unverified.
 - **Phase 1 (DUPLICATE end-to-end + minimal router UI): done, awaiting the
   owner's review.** Report: `docs/phase1/REPORT.md`.
 - **Next: Phase 2 (BOND_FAILOVER).** Check the Phase 1 report's "For your
-  review" list first.
+  review" list first. Also look at why the fresh GitHub e2e router booted
+  `degraded` before configuration (journal in the e2e workflow artifact).
 - **Owner's answers (Phase 0 questions):**
   - Hardware: Intel N150 mini-PC with 4x 2.5GbE (`enp1s0`..`enp4s0`).
   - Test links: fiber 500/500, cellular 300/20, Starlink 100/10. No data
